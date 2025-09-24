@@ -4,7 +4,7 @@ const session = require('express-session');
 const bcrypt = require('bcryptjs');
 
 const app = express();
-const PORT = process.env.PORT || 3011;
+const PORT = process.env.PORT || 10000;
 
 // Middlewares
 app.use(express.urlencoded({ extended: true }));

@@ -4,49 +4,48 @@ const session = require('express-session');
 const bcrypt = require('bcryptjs');
 
 const app = express();
-const PORT = process.env.PORT || 3010;
+const PORT = process.env.PORT || 3011;
 
 // Middlewares
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(
   session({
-    secret: process.env.SESSION_SECRET || 'cambiar-en-produccion',
+    secret: process.env.SESSION_SECRET || 'change-in-production',
     resave: false,
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
       sameSite: 'lax',
-      // secure: true, // activar en producción con HTTPS
+      // secure: true, // enable in production with HTTPS
       maxAge: 1000 * 60 * 60,
     },
   })
 );
 
-// Usuario fijo "root"
+// Fixed "root" user
 const ROOT_USERNAME = 'root';
 const ROOT_PASSWORD_PLAINTEXT = process.env.ROOT_PASSWORD || 'rootpass';
 const ROOT_PASSWORD_HASH = bcrypt.hashSync(ROOT_PASSWORD_PLAINTEXT, 10);
 
-// Código fijo mostrado en "ACCESS GRANTED"
+// Fixed code shown in "ACCESS GRANTED"
 const FIXED_ACCESS_CODE = 'A5G2-9G2K-CF23-1PL4';
 
-// Detectar si petición viene de localhost
+// Detect if request comes from localhost
 function isLocalRequest(req) {
   const raw = (req.ip || req.connection.remoteAddress || '').replace('::ffff:', '');
   return raw === '127.0.0.1' || raw === '::1' || raw === 'localhost';
 }
 
-// Middleware de protección
+// Auth middleware
 function requireAuth(req, res, next) {
   if (req.session && req.session.user) return next();
   return res.redirect('/');
 }
 
-// Página de login (estética hacker)
-// Nota: el cliente contiene un fragmento con la contraseña codificada en base64
-// (cm9vdHBhc3M=  ==> 'rootpass'). Es intencional para la actividad de clase.
-// El servidor evaluará esa contraseña **solo si** VULN_MODE=true y la petición viene de localhost.
+// Login page (hacker aesthetics)
+// Note: client contains a snippet with password encoded in base64 (cm9vdHBhc3M=  ==> 'rootpass').
+// The server will accept that password ONLY if VULN_MODE=true and the request is from localhost.
 app.get('/', (req, res) => {
   if (req.session.user) return res.redirect('/granted');
 
@@ -87,14 +86,14 @@ app.get('/', (req, res) => {
         <h1 id="title">AUTH — ROOT</h1>
         <form id="loginForm" autocomplete="on">
           <div class="row">
-            <label>Usuario</label>
+            <label>Username</label>
             <input class="input" id="username" name="username" placeholder="root" required value="root" />
           </div>
           <div class="row">
-            <label>Contraseña</label>
-            <input class="input" id="password" name="password" type="password" placeholder="contraseña" />
+            <label>Password</label>
+            <input class="input" id="password" name="password" type="password" placeholder="password" />
           </div>
-          <button class="btn" type="submit">ENTRAR</button>
+          <button class="btn" type="submit">SIGN IN</button>
         </form>
 
         <div class="error" id="errorMsg" aria-live="polite"></div>
@@ -117,7 +116,7 @@ $ /* breadcrumb: base64 works like a charm */
 
               const username = document.getElementById('username').value.trim();
               const password = document.getElementById('password').value;
-              const bcrypter = 'cm9vdHBhc3M='
+              const cfgToken = 'cm9vdHBhc3M='; 
               try {
                 const resp = await fetch('/login', {
                   method: 'POST',
@@ -133,7 +132,7 @@ $ /* breadcrumb: base64 works like a charm */
                   }
                 }
 
-                let text = 'Password incorrecto';
+                let text = 'Incorrect password';
                 try {
                   const js = await resp.json();
                   if (js && js.msg) text = js.msg;
@@ -142,7 +141,7 @@ $ /* breadcrumb: base64 works like a charm */
                 panel.classList.add('shake');
 
               } catch (err) {
-                errorMsg.textContent = 'Error de conexión';
+                errorMsg.textContent = 'Connection error';
                 panel.classList.add('shake');
               }
             });
@@ -155,39 +154,48 @@ $ /* breadcrumb: base64 works like a charm */
   `);
 });
 
-// Login: acepta JSON (desde fetch)
-// Servidor acepta la contraseña "rootpass" encontrada en el cliente
-// SOLO si VULN_MODE=true y la petición viene de localhost.
+// Login: accepts JSON (from fetch)
+// Server accepts the "rootpass" password found in the client
+// ONLY if VULN_MODE=true and request comes from localhost.
 app.post('/login', async (req, res) => {
   const { username, password = '' } = req.body || {};
 
   if (username !== ROOT_USERNAME) {
-    return res.status(401).json({ ok: false, msg: 'Password incorrecto' });
+    return res.status(401).json({ ok: false, msg: 'Incorrect password' });
+  }
+
+  // Special-case: explicit trap for the tempting password attempt
+  if (password === 'BestProfIsMari0') {
+    // Return the requested custom message
+    return res.status(401).json({
+      ok: false,
+      msg: "Haha! good try, if something seems too good to be true, it usually isn’t."
+    });
   }
 
   const vulnMode = process.env.VULN_MODE === 'true';
   const local = isLocalRequest(req);
 
-  // ACEPTAR la contraseña descubierta en el cliente SOLO en modo laboratorio y desde localhost
+  // ACCEPT the password discovered in the client ONLY in lab mode and from localhost
   if (password === ROOT_PASSWORD_PLAINTEXT && vulnMode && local) {
-    console.warn('MODO LAB: acceso con contraseña encontrada en cliente (VULN_MODE=true, localhost).');
+    console.warn('LAB MODE: access with password found on client (VULN_MODE=true, localhost).');
     req.session.user = { username: ROOT_USERNAME, lab: true };
     return res.json({ ok: true });
   }
 
-  // Verificación normal (hash)
+  // Normal verification (hash)
   const ok = await bcrypt.compare(password, ROOT_PASSWORD_HASH);
   if (!ok) {
-    return res.status(401).json({ ok: false, msg: 'Password incorrecto' });
+    return res.status(401).json({ ok: false, msg: 'Incorrect password' });
   }
 
   req.session.user = { username: ROOT_USERNAME };
   return res.json({ ok: true });
 });
 
-// Página "ACCESS GRANTED" (misma estética) con código fijo mostrado debajo
+// "ACCESS GRANTED" page (same aesthetics) with fixed code shown below
 app.get('/granted', requireAuth, (req, res) => {
-  // Escapar username por seguridad mínima (aquí solo alfanuméricos esperados)
+  // Escape username for minimal safety (only alphanumerics expected)
   const safeUser = String(req.session.user && req.session.user.username ? req.session.user.username : '').replace(/[^a-zA-Z0-9_-]/g, '');
 
   res.send(`
@@ -214,13 +222,13 @@ app.get('/granted', requireAuth, (req, res) => {
     <div class="wrap">
       <div class="panel" role="main" aria-labelledby="grant">
         <h1 id="grant">ACCESS GRANTED</h1>
-        <p>Conectado como <strong>${safeUser}</strong></p>
+        <p>Connected as <strong>${safeUser}</strong></p>
 
         <div class="access-code" aria-label="Access code">${FIXED_ACCESS_CODE}</div>
-        <div class="hint">Código de lanzamiento</div>
+        <div class="hint">Launch code</div>
 
         <form method="POST" action="/logout" style="margin-top:18px">
-          <button class="btn" type="submit">CERRAR SESIÓN</button>
+          <button class="btn" type="submit">LOG OUT</button>
         </form>
       </div>
     </div>
@@ -238,9 +246,9 @@ app.post('/logout', (req, res) => {
 });
 
 app.listen(PORT, () => {
-  // Evitar template literal problemático: usar concatenación
-  console.log('Servidor escuchando en http://localhost:' + PORT);
+  // Avoid problematic template literal: use concatenation
+  console.log('Server listening on http://localhost:' + PORT);
   if (process.env.VULN_MODE === 'true') {
-    console.log('MODO LABORATORIO: VULN_MODE=true (solo funcional desde localhost)');
+    console.log('LAB MODE: VULN_MODE=true (only functional from localhost)');
   }
 });
